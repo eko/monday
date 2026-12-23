@@ -3,6 +3,7 @@ package write
 import (
 	"fmt"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/eko/monday/pkg/config"
@@ -102,6 +103,34 @@ Name: {{ $app.Name }}
 This is my test file content and here are the project applications:
 Name: test-app
 `)
+}
+
+func TestWriteWhenContentTemplateIsInvalid(t *testing.T) {
+	destination := filepath.Join(t.TempDir(), "config.txt")
+	const original = "existing configuration"
+	if err := os.WriteFile(destination, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	project := getProjectMock()
+	application := project.Applications[0]
+	application.Files = []*config.File{{
+		Type:    content.HandlerType,
+		To:      destination,
+		Content: "{{",
+	}}
+
+	view := ui.NewMockView(gomock.NewController(t))
+	view.EXPECT().Writef(
+		"❌  Error while parsing '%s' application file '%s': %v\n",
+		application.Name,
+		destination,
+		gomock.Any(),
+	)
+
+	writer := NewWriter(view, project)
+	assert.NotPanics(t, func() { writer.Write(application) })
+	assertFileContent(t, destination, original)
 }
 
 func assertFileContent(t *testing.T, filepath, expected string) {
