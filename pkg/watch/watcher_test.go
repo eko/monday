@@ -45,7 +45,7 @@ func TestNewWatcher(t *testing.T) {
 	assert.Equal(t, runner, w.runner)
 	assert.Equal(t, forwarder, w.forwarder)
 	assert.Equal(t, project, w.project)
-	assert.Equal(t, excludeDirectories, []string{
+	assert.Equal(t, w.excludeDirs, []string{
 		".git",
 		"node_modules",
 		"vendor",
@@ -133,6 +133,9 @@ func TestWatchWhenFileChange(t *testing.T) {
 	defer os.Remove(filepath)
 
 	// Then
+	watcher.mu.Lock()
+	defer watcher.mu.Unlock()
+
 	assert.Len(t, watcher.fileWatchers, 1)
 
 	if fileWatcher, ok := watcher.fileWatchers["test-app"]; ok {

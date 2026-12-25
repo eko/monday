@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/eko/monday/pkg/build"
@@ -16,7 +17,7 @@ import (
 )
 
 var (
-	excludeDirectories = []string{".git", "node_modules", "vendor"}
+	defaultExcludeDirectories = []string{".git", "node_modules", "vendor"}
 )
 
 type Watcher interface {
@@ -33,6 +34,8 @@ type watcher struct {
 	forwarder    forward.Forwarder
 	conf         *config.GlobalWatch
 	project      *config.Project
+	excludeDirs  []string
+	mu           sync.Mutex
 	fileWatchers map[string]*radovskyb_watcher.Watcher
 }
 
@@ -46,8 +49,9 @@ func NewWatcher(
 	conf *config.GlobalWatch,
 	project *config.Project,
 ) *watcher {
+	excludeDirs := append([]string{}, defaultExcludeDirectories...)
 	if conf != nil && len(conf.Exclude) > 0 {
-		excludeDirectories = append(excludeDirectories, conf.Exclude...)
+		excludeDirs = append(excludeDirs, conf.Exclude...)
 	}
 
 	return &watcher{
@@ -58,6 +62,7 @@ func NewWatcher(
 		forwarder:    forwarder,
 		conf:         conf,
 		project:      project,
+		excludeDirs:  excludeDirs,
 		fileWatchers: make(map[string]*radovskyb_watcher.Watcher, 0),
 	}
 }
@@ -83,6 +88,9 @@ func (w *watcher) Watch(ctx context.Context) {
 
 // Stop stops all currently active file watchers on local running applications
 func (w *watcher) Stop() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
 	for _, fileWatcher := range w.fileWatchers {
 		fileWatcher.Close()
 	}
@@ -96,13 +104,15 @@ func (w *watcher) watchApplication(application *config.Application) error {
 	fileWatcher.IgnoreHiddenFiles(true)
 	fileWatcher.FilterOps(radovskyb_watcher.Write, radovskyb_watcher.Create, radovskyb_watcher.Remove)
 
+	w.mu.Lock()
 	w.fileWatchers[application.Name] = fileWatcher
+	w.mu.Unlock()
 
 	if err := fileWatcher.AddRecursive(application.GetPath()); err != nil {
 		fmt.Printf("❌  Unable to watch directory of application '%s': %v\n", application.Name, err)
 	}
 
-	for _, directory := range excludeDirectories {
+	for _, directory := range w.excludeDirs {
 		if _, err := os.Stat(directory); os.IsNotExist(err) {
 			directory = fmt.Sprintf("%s/%s", application.GetPath(), directory)
 		}
